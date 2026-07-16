@@ -22,6 +22,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { hhmmss, intervalTimestamps, subsample } from "./_lib.mjs";
 
 const argv = process.argv.slice(2);
 const input = argv[0];
@@ -76,33 +77,19 @@ function selectTimestamps(filter) {
   return ts;
 }
 
-function intervalTimestamps() {
-  const ts = [];
-  for (let t = 0; t < duration; t += interval) ts.push(Number(t.toFixed(3)));
-  return ts;
-}
-
-/** Evenly reduce a list to at most `cap` items, preserving first and last. */
-function subsample(list, cap) {
-  if (list.length <= cap) return list;
-  const out = [];
-  for (let i = 0; i < cap; i++) out.push(list[Math.round((i * (list.length - 1)) / (cap - 1))]);
-  return [...new Set(out)];
-}
-
 let timestamps;
 let effectiveMode = mode;
 if (mode === "interval") {
-  timestamps = intervalTimestamps();
+  timestamps = intervalTimestamps(duration, interval);
 } else if (mode === "keyframe") {
   timestamps = selectTimestamps("select='eq(pict_type\\,I)'");
-  if (timestamps.length < 2) { effectiveMode = "interval"; timestamps = intervalTimestamps(); }
+  if (timestamps.length < 2) { effectiveMode = "interval"; timestamps = intervalTimestamps(duration, interval); }
 } else {
   // scene (default): fall back to interval when the source has no detectable cuts
   timestamps = selectTimestamps(`select='gt(scene\\,${sceneThreshold})'`);
   // always include t=0 so short/static clips still yield an opening frame
   if (!timestamps.includes(0)) timestamps.unshift(0);
-  if (timestamps.length < 2) { effectiveMode = "interval"; timestamps = intervalTimestamps(); }
+  if (timestamps.length < 2) { effectiveMode = "interval"; timestamps = intervalTimestamps(duration, interval); }
 }
 timestamps = subsample([...timestamps].sort((a, b) => a - b), maxFrames);
 if (timestamps.length === 0) fail("no frames selected");
@@ -111,18 +98,10 @@ if (timestamps.length === 0) fail("no frames selected");
 
 mkdirSync(outdir, { recursive: true });
 
-function label(t) {
-  const s = Math.floor(t);
-  const hh = String(Math.floor(s / 3600)).padStart(2, "0");
-  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, "0");
-  const ss = String(s % 60).padStart(2, "0");
-  return `${hh}-${mm}-${ss}`;
-}
-
 const frames = [];
 timestamps.forEach((t, i) => {
   const index = String(i + 1).padStart(4, "0");
-  const name = `frame_${index}_${label(t)}.${format}`;
+  const name = `frame_${index}_${hhmmss(t)}.${format}`;
   // input-seek (-ss before -i): fast, lands on the nearest decodable frame.
   // Frame-exact output-seek is unnecessary for sampling and much slower.
   const r = sh("ffmpeg", [
@@ -130,7 +109,7 @@ timestamps.forEach((t, i) => {
     "-frames:v", "1", "-vf", `scale=${width}:-2`, "-q:v", "3", "-y", join(outdir, name),
   ], 60_000);
   if (r.code === 0) {
-    frames.push({ index: i + 1, file: name, t_seconds: Number(t.toFixed(3)), t_label: label(t) });
+    frames.push({ index: i + 1, file: name, t_seconds: Number(t.toFixed(3)), t_label: hhmmss(t) });
   }
 });
 

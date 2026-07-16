@@ -21,6 +21,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { buildSrt, buildTxt } from "./_lib.mjs";
 
 const argv = process.argv.slice(2);
 const input = argv[0];
@@ -188,18 +189,8 @@ const fullText = segments.map((s) => s.text).join(" ").replace(/\s+/g, " ").trim
 const wordCount = fullText ? fullText.split(/\s+/).length : 0;
 const dur = segments.length ? Math.max(...segments.map((s) => s.end)) : 0;
 
-function srtTime(t) {
-  const ms = Math.max(0, Math.round(t * 1000));
-  const h = String(Math.floor(ms / 3600000)).padStart(2, "0");
-  const m = String(Math.floor((ms % 3600000) / 60000)).padStart(2, "0");
-  const s = String(Math.floor((ms % 60000) / 1000)).padStart(2, "0");
-  const mmm = String(ms % 1000).padStart(3, "0");
-  return `${h}:${m}:${s},${mmm}`;
-}
-const srt = segments.map((s, i) =>
-  `${i + 1}\n${srtTime(s.start)} --> ${srtTime(s.end)}\n${s.speaker ? `[${s.speaker}] ` : ""}${s.text}\n`
-).join("\n");
-const txt = segments.map((s) => `[${srtTime(s.start).slice(0, 8)}]${s.speaker ? ` ${s.speaker}:` : ""} ${s.text}`).join("\n");
+const srt = buildSrt(segments);
+const txt = buildTxt(segments);
 
 const result = {
   ok: true, has_audio: true, backend, model,

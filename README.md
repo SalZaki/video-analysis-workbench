@@ -145,8 +145,10 @@ skills/video-analysis/
 │   ├── frame-sampling.md    ├── transcription.md
 │   ├── reading-frames.md    └── use-cases.md
 └── scripts/                 # Node stdlib only, zero deps, no build step
+    ├── _lib.mjs             # pure, unit-tested helpers
     ├── probe_env.mjs        ├── extract_frames.mjs
     ├── transcribe.mjs       └── verify_analysis.mjs
+test/                        # node:test suite (unit + subprocess), zero deps
 ```
 
 ## Evals
@@ -156,9 +158,16 @@ ffmpeg only, no secrets. Behavioral evals - whether the skill probes, extracts,
 reads, and verifies - live in `evals/`:
 
 ```bash
-node evals/run.mjs            # all cases (needs an authenticated `claude` and ffmpeg)
+node --test test/*.test.mjs   # unit + subprocess tests (needs ffmpeg; runs in CI)
+node evals/run.mjs            # behavioral cases (needs an authenticated `claude` and ffmpeg)
 node evals/run.mjs --only 1   # a single case
 ```
+
+The `test/` suite unit-tests the pure helpers in `scripts/_lib.mjs` (timestamp
+and SRT formatting, frame subsampling, version parsing) and drives each script as
+a subprocess against generated fixtures. Tests that need media skip cleanly when
+ffmpeg is absent; the transcription path skips when no local Whisper backend is
+installed.
 
 Each case in `evals/evals.json` generates a fixture, runs Claude Code headlessly
 with the plugin loaded (`--plugin-dir`), and scores three ways: `verify_analysis.mjs`

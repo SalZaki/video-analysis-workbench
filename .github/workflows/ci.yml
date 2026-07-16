@@ -21,6 +21,7 @@ jobs:
       - name: Syntax-check scripts
         run: |
           for f in skills/video-analysis/scripts/*.mjs; do node --check "$f"; done
+          for f in test/*.mjs; do node --check "$f"; done
           node --check evals/run.mjs
           node --check evals/checks.mjs
 
@@ -50,6 +51,9 @@ jobs:
 
       - name: Probe environment (script must succeed on a real machine)
         run: node skills/video-analysis/scripts/probe_env.mjs
+
+      - name: Unit tests
+        run: node --test test/*.test.mjs
 
       - name: Smoke-test the pipeline against generated media
         run: |

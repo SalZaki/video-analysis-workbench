@@ -27,6 +27,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { dirname, join } from "node:path";
+import { firstLineVersion } from "./_lib.mjs";
 
 /**
  * Run a command capturing stdout+stderr regardless of exit code.
@@ -40,13 +41,6 @@ function sh(cmd, args, timeout = 15_000) {
     code: r.status,
     out: (r.stdout ?? "") + (r.stderr ?? ""),
   };
-}
-
-function firstLineVersion(s) {
-  if (!s) return null;
-  const line = s.split("\n").find((l) => l.trim()) ?? "";
-  const m = line.match(/version\s+(\S+)/i);
-  return m ? m[1] : null;
 }
 
 /** Detect a CLI by presence on PATH; `missing` is the reliable signal. */
