@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate-and-smoke-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Syntax-check scripts
+        run: |
+          for f in skills/video-analysis/scripts/*.mjs; do node --check "$f"; done
+          node --check evals/run.mjs
+          node --check evals/checks.mjs
+
+      - name: Validate plugin & skill structure
+        run: |
+          node -e '
+            const fs = require("fs");
+            const plugin = JSON.parse(fs.readFileSync(".claude-plugin/plugin.json","utf8"));
+            const market = JSON.parse(fs.readFileSync(".claude-plugin/marketplace.json","utf8"));
+            for (const k of ["name","description","version"]) if (!plugin[k]) throw new Error("plugin.json missing "+k);
+            if (!Array.isArray(market.plugins) || !market.plugins.length) throw new Error("marketplace.json has no plugins");
+            const skill = fs.readFileSync("skills/video-analysis/SKILL.md","utf8");
+            const fm = skill.match(/^---\n([\s\S]*?)\n---/);
+            if (!fm) throw new Error("SKILL.md missing frontmatter");
+            if (!/^name:/m.test(fm[1]) || !/^description:/m.test(fm[1])) throw new Error("frontmatter needs name+description");
+            for (const m of skill.matchAll(/references\/[\w-]+\.md/g)) {
+              const p = "skills/video-analysis/" + m[0];
+              if (!fs.existsSync(p)) throw new Error("dangling reference: " + p);
+            }
+            const evals = JSON.parse(fs.readFileSync("evals/evals.json","utf8"));
+            if (!Array.isArray(evals.evals) || !evals.evals.length) throw new Error("evals.json has no evals");
+            for (const e of evals.evals) {
+              for (const k of ["id","prompt","expected_output"]) if (!e[k]) throw new Error("eval "+(e.id ?? "?")+" missing "+k);
+            }
+            console.log("structure OK");
+          '
+
+      - name: Probe environment (script must succeed on a real machine)
+        run: node skills/video-analysis/scripts/probe_env.mjs
+
+      - name: Smoke-test the pipeline against generated media
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d)"
+          cd "$WORK"
+          S=$GITHUB_WORKSPACE/skills/video-analysis/scripts
+
+          # Build a 3-scene clip with real cuts + an audio track
+          for src in "testsrc=s=640x360:r=30" "mandelbrot=s=640x360:r=30" "rgbtestsrc=s=640x360:r=30"; do
+            i=$((${i:-0}+1))
+            ffmpeg -v error -f lavfi -i "$src" -c:v libx264 -pix_fmt yuv420p -t 4 "part$i.mp4"
+          done
+          printf "file '%s'\n" "$PWD/part1.mp4" "$PWD/part2.mp4" "$PWD/part3.mp4" > list.txt
+          ffmpeg -v error -f concat -safe 0 -i list.txt -c copy novideo.mp4
+          ffmpeg -v error -i novideo.mp4 -f lavfi -i "sine=frequency=440:d=12" -c:v copy -c:a aac -shortest demo.mp4
+
+          # extract_frames: scene mode must produce a manifest + readable frames
+          node "$S/extract_frames.mjs" demo.mp4 --outdir ./frames --mode scene --scene-threshold 0.3 --montage
+          node "$S/verify_analysis.mjs" --frames-manifest ./frames/frames.json --expect-frames-min 3
+
+          # extract_frames: interval mode is deterministic (0,3,6,9 -> 4 frames on ~12s)
+          node "$S/extract_frames.mjs" demo.mp4 --outdir ./frames-i --mode interval --interval 3 --width 800
+          node "$S/verify_analysis.mjs" --frames-manifest ./frames-i/frames.json --expect-frames-min 4
+
+          # on-screen-text path: a high-res frame must be larger than the default
+          W=$(node -e 'const m=require("./frames-i/frames.json");const {execFileSync}=require("child_process");const p=require("path").join(m.outdir,m.frames[0].file);const o=JSON.parse(execFileSync("ffprobe",["-v","error","-select_streams","v","-show_entries","stream=width","-of","json",p]));console.log(o.streams[0].width)')
+          test "$W" -eq 800 || (echo "expected 800px frame, got $W" && exit 1)
+
+          # no-audio source: transcribe must short-circuit cleanly WITHOUT a backend
+          ffmpeg -v error -f lavfi -i "testsrc=s=320x240:d=4,format=yuv420p" -c:v libx264 silent.mp4
+          node "$S/transcribe.mjs" silent.mp4 --outdir ./t-silent
+          node "$S/verify_analysis.mjs" --transcript ./t-silent/transcript.json
+          node -e 'const t=require("./t-silent/transcript.json"); if(t.has_audio!==false) throw new Error("expected has_audio:false")'
+
+          # verify_analysis must FAIL on an empty frames dir
+          mkdir -p empty
+          echo '{"frames":[],"outdir":"'"$PWD"'/empty"}' > empty/frames.json
+          if node "$S/verify_analysis.mjs" --frames-manifest ./empty/frames.json --expect-frames-min 1 >/dev/null 2>&1; then
+            echo "empty frames should have failed verify" && exit 1
+          fi
+
+          echo "all smoke tests passed"

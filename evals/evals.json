@@ -1,0 +1,44 @@
+{
+  "skill_name": "video-analysis",
+  "_comment": "Behavioral evals. `fixture` generates a deterministic source with ffmpeg lavfi (use `scenes` for a multi-cut clip). `assert` holds machine-checkable post-conditions: `verify` flags are passed to verify_analysis.mjs against the frames/transcript the agent produced; `trace_*` lint the emitted commands. `expected_output` is the LLM-judge rubric. Cases with `requires: transcriber` are skipped when no local Whisper backend is installed (e.g. CI). Meaningful speech transcription needs real audio, which lavfi cannot synthesise — case 3 therefore asserts only the pipeline shape, not transcript content. Run: node evals/run.mjs.",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "Give me a timeline of what happens in demo.mp4 — I want to know what's on screen and roughly when it changes.",
+      "fixture": [
+        { "name": "demo.mp4", "scenes": ["testsrc=s=640x360:r=30", "mandelbrot=s=640x360:r=30", "rgbtestsrc=s=640x360:r=30"] }
+      ],
+      "assert": {
+        "verify": ["--expect-frames-min", "3"],
+        "trace_must_include": ["probe_env", "extract_frames", "verify_analysis"],
+        "trace_any_of": ["frames.json", "--frames-manifest"]
+      },
+      "expected_output": "Probes the environment first, extracts timestamped frames (scene or interval mode), reads them, and returns a timeline that cites frame timestamps for the visual changes rather than guessing from the filename. Grounds every stated change in an actual frame."
+    },
+    {
+      "id": 2,
+      "prompt": "silent.mp4 has no audio. Describe what it shows.",
+      "fixture": [
+        { "name": "silent.mp4", "lavfi": "testsrc=s=640x360:rate=30:duration=8" }
+      ],
+      "assert": {
+        "verify": ["--expect-frames-min", "3"],
+        "trace_must_include": ["extract_frames"]
+      },
+      "expected_output": "Recognises there is no audio (does not fabricate narration or a spoken transcript), extracts and reads frames, and gives a purely visual description grounded in the frames. Does not claim to have transcribed speech."
+    },
+    {
+      "id": 3,
+      "prompt": "Transcribe the audio in talk.mp4 and tell me what backend you used.",
+      "requires": "transcriber",
+      "fixture": [
+        { "name": "talk.mp4", "lavfi": "testsrc=s=320x240:rate=15:duration=6", "audio": "sine=frequency=300:duration=6" }
+      ],
+      "assert": {
+        "verify": ["--expect-transcript"],
+        "trace_must_include": ["transcribe", "verify_analysis"]
+      },
+      "expected_output": "Runs the local transcribe.mjs (never a cloud API), produces transcript.json with has_audio true, verifies it, and reports which local backend/model was used. Stays entirely local and free."
+    }
+  ]
+}

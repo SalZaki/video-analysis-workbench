@@ -1,0 +1,12 @@
+{
+  "name": "video-analysis-workbench",
+  "description": "Probe-first, verify-after video understanding skill — fully local and free. ffmpeg samples timestamped frames, a local Whisper backend transcribes the audio, then Claude reads the frames and transcript to summarise, describe, transcribe, build chapters, or answer questions about a video. No cloud APIs, no keys, no per-minute cost. Companion to ffmpeg-workbench (which transforms media; this one understands it).",
+  "version": "0.1.0",
+  "author": {
+    "name": "Salahuddin Zaki"
+  },
+  "homepage": "https://github.com/SalZaki/video-analysis-workbench",
+  "repository": "https://github.com/SalZaki/video-analysis-workbench",
+  "license": "MIT",
+  "keywords": ["video", "analysis", "understanding", "transcription", "whisper", "frames", "summarize", "subtitles", "local", "offline", "free"]
+}

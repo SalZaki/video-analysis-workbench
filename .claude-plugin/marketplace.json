@@ -1,0 +1,13 @@
+{
+  "name": "video-analysis-workbench",
+  "owner": {
+    "name": "Salahuddin Zaki"
+  },
+  "plugins": [
+    {
+      "name": "video-analysis-workbench",
+      "source": "./",
+      "description": "Fully local, free video understanding: sample timestamped frames with ffmpeg, transcribe audio with a local Whisper backend, then have Claude read frames + transcript to summarise, describe, transcribe, chapter, or answer questions about a video."
+    }
+  ]
+}

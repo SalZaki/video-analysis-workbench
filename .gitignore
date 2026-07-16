@@ -1,0 +1,33 @@
+node_modules/
+*.log
+validation_report.json
+evals/results/
+.DS_Store
+/tmp/
+
+# Media & analysis artifacts — never commit generated output
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.gif
+*.mp3
+*.wav
+*.m4a
+*.jpg
+*.jpeg
+*.png
+frames/
+frames.json
+transcript.json
+transcript.srt
+transcript.txt
+montage.*
+
+# Whisper models are large binaries — keep them out of git
+*.bin
+ggml-*.bin
+
+# Allow committed docs imagery even though media is ignored above
+!docs/**/*.png
+!docs/**/*.gif

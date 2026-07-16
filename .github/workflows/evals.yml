@@ -1,0 +1,56 @@
+name: Evals
+
+# Behavioral evals run a real model against the skill, so they cost tokens and
+# take minutes — never on every push. Manual dispatch + weekly schedule only.
+# CI has ffmpeg but no local Whisper, so transcription cases (requires:transcriber)
+# are skipped automatically by the harness — the visual cases still run.
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma-separated eval ids to run (blank = all)"
+        required: false
+        default: ""
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+
+jobs:
+  behavioral-evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Install Claude Code
+        run: npm i -g @anthropic-ai/claude-code
+
+      - name: Syntax-check harness
+        run: |
+          node --check evals/run.mjs
+          node --check evals/checks.mjs
+          node -e 'JSON.parse(require("fs").readFileSync("evals/evals.json","utf8")); console.log("evals.json OK")'
+
+      - name: Run behavioral evals
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::warning::ANTHROPIC_API_KEY not set — skipping behavioral evals."
+            exit 0
+          fi
+          ONLY="${{ github.event.inputs.only }}"
+          node evals/run.mjs --json ${ONLY:+--only "$ONLY"}
+
+      - name: Upload eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: evals/results/
+          if-no-files-found: ignore
